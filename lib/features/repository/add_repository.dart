@@ -18,6 +18,8 @@ class _AddRepositoryScreenState extends State<AddRepositoryScreen> {
   bool _performanceEnabled = true;
   bool _maintainabilityEnabled = true;
   bool _dependenciesEnabled = true;
+  bool _architectureEnabled = true;
+  bool _testingEnabled = true;
   late TextEditingController _urlController;
   bool _isLoading = false;
 
@@ -73,6 +75,8 @@ class _AddRepositoryScreenState extends State<AddRepositoryScreen> {
         performance: _performanceEnabled,
         maintainability: _maintainabilityEnabled,
         dependencies: _dependenciesEnabled,
+        architecture: _architectureEnabled,
+        testing: _testingEnabled,
         branch: branch,
       );
 
@@ -280,6 +284,20 @@ class _AddRepositoryScreenState extends State<AddRepositoryScreen> {
                       title: 'Dependencies',
                       value: _dependenciesEnabled,
                       onChanged: (val) => setState(() => _dependenciesEnabled = val),
+                    ),
+                    const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                    _buildOptionRow(
+                      icon: Icons.account_tree_outlined,
+                      title: 'Architecture',
+                      value: _architectureEnabled,
+                      onChanged: (val) => setState(() => _architectureEnabled = val),
+                    ),
+                    const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                    _buildOptionRow(
+                      icon: Icons.fact_check_outlined,
+                      title: 'Testing',
+                      value: _testingEnabled,
+                      onChanged: (val) => setState(() => _testingEnabled = val),
                     ),
                     const Divider(height: 1, color: Color(0xFFF1F5F9)),
                   ],

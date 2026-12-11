@@ -23,6 +23,13 @@ class IssueDetailsScreen extends StatelessWidget {
               ? 'Priority: ${finding['priority']}\nConfidence: ${finding['confidence']}'
               : 'No code snippet provided.'),
       'line': finding['category'] ?? finding['line'] ?? 'General',
+      'tool': finding['tool'] ?? '',
+      'rule': finding['rule'] ?? '',
+      'tp_probability': finding['tp_probability'],
+      'ml_verdict': finding['ml_verdict'],
+      'shap_reasons': finding['shap_reasons'] ?? [],
+      'blast_radius': finding['blast_radius'] ?? {},
+      'taint_trace': finding['taint_trace'] ?? [],
     };
   }
 
@@ -102,7 +109,9 @@ class IssueDetailsScreen extends StatelessWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 10),
+                _buildMlAndBlastBadges(isDark, textColor, subtitleColor),
+                const SizedBox(height: 14),
 
                 // File
                 Text('File', style: TextStyle(fontSize: 13, color: subtitleColor, fontWeight: FontWeight.w500)),
@@ -166,6 +175,7 @@ class IssueDetailsScreen extends StatelessWidget {
                     ),
                   ),
                 ),
+                ..._buildTaintAndShapSections(isDark, textColor, subtitleColor, dividerColor, snippetBgColor),
               ],
             ),
           ),
@@ -210,5 +220,183 @@ class IssueDetailsScreen extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  Widget _buildMlAndBlastBadges(bool isDark, Color textColor, Color subtitleColor) {
+    final verdict = (issueData['ml_verdict'] ?? '').toString();
+    final tpProb = issueData['tp_probability'];
+    final tool = (issueData['tool'] ?? '').toString();
+    final blast = issueData['blast_radius'];
+    final inDeg = (blast is Map) ? (blast['import_in_degree'] ?? 0) : 0;
+    final churn = (blast is Map && blast['churn_norm'] != null)
+        ? (((blast['churn_norm'] as num) * 100).round())
+        : 0;
+    final inCycle = (blast is Map) && (blast['in_cycle'] == true);
+
+    final chips = <Widget>[];
+    if (tool.isNotEmpty) {
+      chips.add(_chip(tool, const Color(0xFF3B82F6), isDark));
+    }
+    if (tpProb is num && verdict.isNotEmpty && verdict != 'deterministic' && verdict != 'uncalibrated') {
+      final Color c = verdict == 'verified'
+          ? const Color(0xFF10B981)
+          : (verdict == 'review' ? const Color(0xFFF59E0B) : const Color(0xFF64748B));
+      final String label = verdict == 'likely_fp'
+          ? 'Likely False Alarm'
+          : (verdict == 'verified' ? 'High Confidence' : 'Needs Review');
+      chips.add(_chip(label, c, isDark));
+    }
+    if (inDeg is num && inDeg > 0) {
+      chips.add(_chip('Used by $inDeg files', const Color(0xFF8B5CF6), isDark));
+    }
+    if (churn > 0) {
+      chips.add(_chip('Frequently edited', const Color(0xFFF59E0B), isDark));
+    }
+    if (inCycle) {
+      chips.add(_chip('Import Cycle', const Color(0xFFEF4444), isDark));
+    }
+    if (chips.isEmpty) return const SizedBox.shrink();
+    return Wrap(spacing: 8, runSpacing: 6, children: chips);
+  }
+
+  Widget _chip(String text, Color color, bool isDark) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: isDark ? 0.18 : 0.12),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: color),
+      ),
+    );
+  }
+
+  List<Widget> _buildTaintAndShapSections(
+    bool isDark,
+    Color textColor,
+    Color subtitleColor,
+    Color dividerColor,
+    Color boxBgColor,
+  ) {
+    final widgets = <Widget>[];
+    final trace = issueData['taint_trace'];
+    if (trace is List && trace.isNotEmpty) {
+      widgets.addAll([
+        const SizedBox(height: 20),
+        Text('How Data Reaches This Bug', style: TextStyle(fontSize: 13, color: subtitleColor, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 8),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: boxBgColor,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: dividerColor),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: trace.map((step) {
+              final s = step is Map ? step : {};
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEF4444).withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        'L${s['line'] ?? '?'} ${s['role'] ?? ''}',
+                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFFEF4444)),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        (s['code'] ?? '').toString(),
+                        style: TextStyle(fontFamily: 'monospace', fontSize: 12, color: textColor),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }).toList(),
+          ),
+        ),
+      ]);
+    }
+
+    final shap = issueData['shap_reasons'];
+    if (shap is List && shap.isNotEmpty) {
+      final isSecurity = (issueData['category'] ?? issueData['line'] ?? '').toString().toLowerCase() == 'security';
+      widgets.addAll([
+        const SizedBox(height: 20),
+        Container(
+          width: double.infinity,
+          decoration: BoxDecoration(
+            color: boxBgColor,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: dividerColor),
+          ),
+          child: Theme(
+            data: ThemeData(dividerColor: Colors.transparent),
+            child: ExpansionTile(
+              initiallyExpanded: isSecurity,
+              tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+              childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+              iconColor: subtitleColor,
+              collapsedIconColor: subtitleColor,
+              title: Text(
+                'ML Explanation (Why Flagged)',
+                style: TextStyle(fontSize: 13, color: subtitleColor, fontWeight: FontWeight.w600),
+              ),
+              children: shap.map((r) {
+                final item = r is Map ? r : {};
+                final contrib = (item['contribution'] is num) ? (item['contribution'] as num).toDouble() : 0.0;
+                final isPos = contrib >= 0;
+                final c = isPos ? const Color(0xFFEF4444) : const Color(0xFF10B981);
+                final barFrac = (contrib.abs() / 1.0).clamp(0.08, 1.0);
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 5),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              (item['label'] ?? item['text'] ?? '').toString(),
+                              style: TextStyle(fontSize: 12.5, color: textColor, fontWeight: FontWeight.w500),
+                            ),
+                          ),
+                          Text(
+                            '${isPos ? '+' : ''}${contrib.toStringAsFixed(2)}',
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: c),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      LinearProgressIndicator(
+                        value: barFrac,
+                        minHeight: 5,
+                        backgroundColor: dividerColor,
+                        valueColor: AlwaysStoppedAnimation<Color>(c),
+                      ),
+                    ],
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+        ),
+      ]);
+    }
+    return widgets;
   }
 }

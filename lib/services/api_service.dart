@@ -48,6 +48,8 @@ class ApiService {
     bool performance = true,
     bool maintainability = true,
     bool dependencies = true,
+    bool architecture = true,
+    bool testing = true,
     String? branch,
   }) async {
     final session = Supabase.instance.client.auth.currentSession;
@@ -89,6 +91,8 @@ class ApiService {
         'performance': performance,
         'maintainability': maintainability,
         'dependencies': dependencies,
+        'architecture': architecture,
+        'testing': testing,
         if (branch != null && branch.isNotEmpty) 'branch': branch,
       }),
     );

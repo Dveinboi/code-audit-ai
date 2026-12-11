@@ -6,7 +6,9 @@ import 'package:provider/provider.dart';
 import '../../providers/report_provider.dart';
 
 class IssuesScreen extends StatefulWidget {
-  const IssuesScreen({Key? key}) : super(key: key);
+  final bool initialShowNoise;
+
+  const IssuesScreen({Key? key, this.initialShowNoise = false}) : super(key: key);
 
   @override
   State<IssuesScreen> createState() => _IssuesScreenState();
@@ -14,7 +16,9 @@ class IssuesScreen extends StatefulWidget {
 
 class _IssuesScreenState extends State<IssuesScreen> {
   String _selectedFilter = 'All';
+  late bool _showFilteredNoise;
   List<Map<String, dynamic>> _issues = [];
+  List<Map<String, dynamic>> _filteredNoise = [];
 
   final List<String> _categories = [
     'All',
@@ -23,11 +27,13 @@ class _IssuesScreenState extends State<IssuesScreen> {
     'Architecture',
     'Performance',
     'Maintainability',
+    'Testing',
   ];
 
   @override
   void initState() {
     super.initState();
+    _showFilteredNoise = widget.initialShowNoise;
     _loadIssues();
   }
 
@@ -36,6 +42,14 @@ class _IssuesScreenState extends State<IssuesScreen> {
     if (reportData != null && reportData['detailed_findings'] != null) {
       final findings = reportData['detailed_findings'] as List<dynamic>;
       _issues = findings
+          .map((f) => IssueDetailsScreen.fromFinding(f as Map<String, dynamic>))
+          .toList();
+      final app = reportData['applicability'];
+      final scanMeta = (app is Map && app['_scan'] is Map) ? app['_scan'] as Map : null;
+      final noiseList = (scanMeta != null && scanMeta['filtered_findings'] is List)
+          ? scanMeta['filtered_findings'] as List<dynamic>
+          : <dynamic>[];
+      _filteredNoise = noiseList
           .map((f) => IssueDetailsScreen.fromFinding(f as Map<String, dynamic>))
           .toList();
     } else {
@@ -50,14 +64,16 @@ class _IssuesScreenState extends State<IssuesScreen> {
           'line': '',
         }
       ];
+      _filteredNoise = [];
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final activeSource = _showFilteredNoise ? _filteredNoise : _issues;
     final filteredIssues = _selectedFilter == 'All'
-        ? _issues
-        : _issues.where((i) => i['line'].toString().toLowerCase().contains(_selectedFilter.toLowerCase())).toList();
+        ? activeSource
+        : activeSource.where((i) => i['line'].toString().toLowerCase().contains(_selectedFilter.toLowerCase())).toList();
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bgColor = Theme.of(context).scaffoldBackgroundColor;
@@ -91,14 +107,43 @@ class _IssuesScreenState extends State<IssuesScreen> {
       body: SafeArea(
         child: Column(
           children: [
+            if (_filteredNoise.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _buildModeTab(
+                        'Issues to Fix (${_issues.length})',
+                        !_showFilteredNoise,
+                        () => setState(() => _showFilteredNoise = false),
+                        isDark,
+                        borderColor,
+                        subtitleColor,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _buildModeTab(
+                        'Hidden False Alarms (${_filteredNoise.length})',
+                        _showFilteredNoise,
+                        () => setState(() => _showFilteredNoise = true),
+                        isDark,
+                        borderColor,
+                        subtitleColor,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
               child: Row(
                 children: _categories.map((cat) {
                   int count = cat == 'All' 
-                      ? _issues.length 
-                      : _issues.where((i) => i['line'].toString().toLowerCase().contains(cat.toLowerCase())).length;
+                      ? activeSource.length 
+                      : activeSource.where((i) => i['line'].toString().toLowerCase().contains(cat.toLowerCase())).length;
                   
                   return Padding(
                     padding: const EdgeInsets.only(right: 8.0),
@@ -198,6 +243,34 @@ class _IssuesScreenState extends State<IssuesScreen> {
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                             ),
+                            if (issue['tp_probability'] is num &&
+                                issue['ml_verdict'] != 'deterministic' &&
+                                issue['ml_verdict'] != 'uncalibrated') ...[
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  Icon(
+                                    _showFilteredNoise ? Icons.visibility_off_outlined : Icons.verified_outlined,
+                                    size: 15,
+                                    color: _showFilteredNoise ? const Color(0xFF64748B) : const Color(0xFF10B981),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    _showFilteredNoise
+                                        ? 'Likely False Alarm'
+                                        : (issue['ml_verdict'] == 'verified' ? 'High Confidence' : 'Needs Review') +
+                                            ((issue['taint_trace'] is List && (issue['taint_trace'] as List).isNotEmpty)
+                                                ? ' • Confirmed Dataflow'
+                                                : ''),
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: _showFilteredNoise ? subtitleColor : const Color(0xFF10B981),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
                           ],
                         ),
                       ),
@@ -242,6 +315,36 @@ class _IssuesScreenState extends State<IssuesScreen> {
             BottomNavigationBarItem(icon: Icon(Icons.add_circle_outline), activeIcon: Icon(Icons.add_circle), label: 'New Repo'),
             BottomNavigationBarItem(icon: Icon(Icons.history_outlined), activeIcon: Icon(Icons.history), label: 'History'),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildModeTab(
+    String label,
+    bool active,
+    VoidCallback onTap,
+    bool isDark,
+    Color borderColor,
+    Color subtitleColor,
+  ) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: active ? const Color(0xFF10B981) : (isDark ? const Color(0xFF111111) : const Color(0xFFF8FAFC)),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: active ? Colors.transparent : borderColor),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w700,
+            color: active ? Colors.white : subtitleColor,
+          ),
         ),
       ),
     );

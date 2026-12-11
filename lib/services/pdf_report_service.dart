@@ -25,6 +25,8 @@ class PdfReportService {
       'Performance': reportData?['score_performance'],
       'Maintainability': reportData?['score_maintainability'],
       'Dependencies': reportData?['score_dependencies'],
+      'Architecture': reportData?['score_architecture'],
+      'Testing': reportData?['score_testing'],
     };
     final scores = Map.fromEntries(allScores.entries.where((e) => e.value != null));
 
@@ -69,6 +71,31 @@ class PdfReportService {
           widgets.add(pw.SizedBox(height: 15));
           widgets.add(_buildBarChart(labels, currentValues, PdfColors.teal600)); // Using teal as requested implicitly by user's screenshot
           widgets.add(pw.SizedBox(height: 15));
+
+          final app = reportData?['applicability'];
+          final scanMeta = (app is Map && app['_scan'] is Map) ? app['_scan'] as Map : null;
+          final mlStats = (scanMeta != null && scanMeta['ml_stats'] is Map) ? scanMeta['ml_stats'] as Map : null;
+          final nativeStats = (scanMeta != null && scanMeta['native_stats'] is Map) ? scanMeta['native_stats'] as Map : null;
+          if (mlStats != null) {
+            widgets.add(
+              pw.Container(
+                padding: const pw.EdgeInsets.all(10),
+                margin: const pw.EdgeInsets.only(bottom: 12),
+                decoration: pw.BoxDecoration(
+                  color: PdfColors.grey100,
+                  borderRadius: const pw.BorderRadius.all(pw.Radius.circular(4)),
+                ),
+                child: pw.Text(
+                  'ML Triage Summary: ${mlStats['raw_code_alerts'] ?? 0} raw alerts -> '
+                  '${mlStats['filtered_noise_count'] ?? 0} probable false positives filtered '
+                  '(${mlStats['noise_reduction_pct'] ?? 0}% noise reduction). '
+                  'Raw Score: ${mlStats['raw_overall_score'] ?? '-'} | Calibrated Score: ${mlStats['calibrated_overall_score'] ?? '-'}. '
+                  'NativeAST Taint Paths: ${nativeStats?['taint_count'] ?? 0}.',
+                  style: const pw.TextStyle(fontSize: 10),
+                ),
+              ),
+            );
+          }
 
           // Detailed Findings
           if (detailedFindings.isNotEmpty) {

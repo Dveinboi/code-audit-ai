@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../Issues/issues_screen.dart';
+import 'ml_insights_screen.dart';
 import '../profile/profile_screen.dart';
 import '../ai/ai_screen.dart';
 import '../history/history_screen.dart';
 import '../issues/category_issues_screen.dart';
 import '../../services/api_service.dart';
 import '../../services/pdf_report_service.dart';
+import '../../services/sarif_export_service.dart';
+import 'hotspot_map_screen.dart';
 import 'dart:convert';
 import 'package:provider/provider.dart';
 import '../../providers/report_provider.dart';
@@ -35,6 +38,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   String? _repoUrl;
   bool _isReanalyzing = false;
   bool _isGeneratingPdf = false;
+  bool _isGeneratingSarif = false;
   
   Map<String, dynamic>? _reportData;
 
@@ -385,11 +389,28 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         borderColor: borderColor,
                         textColor: subtitleColor,
                       ),
+                      const SizedBox(width: 12),
+                      _buildMetricCard(
+                        icon: Icons.fact_check_outlined,
+                        title: 'Testing',
+                        score: _reportData?['score_testing'],
+                        issues: _reportData?['detailed_findings']?.where((i) => i['category']?.toString().toLowerCase() == 'testing' || i['line']?.toString().toLowerCase() == 'testing').toList() ?? [],
+                        category: 'Testing',
+                        cardColor: cardColor,
+                        borderColor: borderColor,
+                        textColor: subtitleColor,
+                      ),
                     ],
                   ),
                 ),
 
-                const SizedBox(height: 28),
+                const SizedBox(height: 22),
+
+                if (_hasMlOrNativeStats()) ...[
+                  // _buildMlSummaryCard(isDark, cardColor, borderColor, textColor, subtitleColor),
+                  const SizedBox(height: 20),
+                ] else
+                  const SizedBox(height: 6),
 
                 Container(
                   width: double.infinity,
@@ -428,56 +449,145 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 const SizedBox(height: 24),
                 SizedBox(
                   width: double.infinity,
-                  height: 52,
-                  child: ElevatedButton.icon(
-                    onPressed: _isGeneratingPdf || _reportData == null ? null : () async {
-                      setState(() {
-                        _isGeneratingPdf = true;
-                      });
-                      try {
-                        await PdfReportService.generateAndSaveReport(_reportData, _repoName);
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('PDF generated successfully!')),
-                          );
-                        }
-                      } catch (e) {
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('Error generating PDF: $e')),
-                          );
-                        }
-                      } finally {
-                        if (mounted) {
-                          setState(() {
-                            _isGeneratingPdf = false;
-                          });
-                        }
-                      }
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: isDark ? Colors.white : const Color(0xFF1E293B), 
-                      foregroundColor: isDark ? Colors.black : Colors.white,
-                      elevation: 0,
+                  height: 48,
+                  child: OutlinedButton.icon(
+                    onPressed: _reportData == null
+                        ? null
+                        : () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (context) => HotspotMapScreen(
+                                  reportData: _reportData!,
+                                  repoName: _repoName,
+                                ),
+                              ),
+                            );
+                          },
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.orangeAccent,
+                      side: const BorderSide(color: Colors.orangeAccent),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14),
                       ),
                     ),
-                    icon: _isGeneratingPdf 
-                      ? SizedBox(
-                          width: 20, 
-                          height: 20, 
-                          child: CircularProgressIndicator(strokeWidth: 2, color: isDark ? Colors.black : Colors.white)
-                        )
-                      : const Icon(Icons.picture_as_pdf_outlined, size: 20),
-                    label: Text(
-                      _isGeneratingPdf ? 'Generating...' : 'Generate PDF Report',
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                      ),
+                    icon: const Icon(Icons.bubble_chart, size: 20),
+                    label: const Text(
+                      'View Danger Map (Hotspots)',
+                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
                     ),
                   ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: SizedBox(
+                        height: 48,
+                        child: OutlinedButton.icon(
+                          onPressed: _isGeneratingSarif || _reportData == null
+                              ? null
+                              : () async {
+                                  setState(() {
+                                    _isGeneratingSarif = true;
+                                  });
+                                  try {
+                                    final path = await SarifExportService.generateAndSaveSarif(_reportData, _repoName);
+                                    if (mounted) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(content: Text('SARIF exported: $path')),
+                                      );
+                                    }
+                                  } catch (e) {
+                                    if (mounted) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(content: Text('Error exporting SARIF: $e')),
+                                      );
+                                    }
+                                  } finally {
+                                    if (mounted) {
+                                      setState(() {
+                                        _isGeneratingSarif = false;
+                                      });
+                                    }
+                                  }
+                                },
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: textColor,
+                            side: BorderSide(color: isDark ? Colors.white24 : Colors.black26),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                          icon: _isGeneratingSarif
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : const Icon(Icons.code, size: 18),
+                          label: Text(
+                            _isGeneratingSarif ? 'Exporting...' : 'Export SARIF',
+                            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: SizedBox(
+                        height: 48,
+                        child: ElevatedButton.icon(
+                          onPressed: _isGeneratingPdf || _reportData == null ? null : () async {
+                            setState(() {
+                              _isGeneratingPdf = true;
+                            });
+                            try {
+                              await PdfReportService.generateAndSaveReport(_reportData, _repoName);
+                              if (mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(content: Text('PDF generated successfully!')),
+                                );
+                              }
+                            } catch (e) {
+                              if (mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text('Error generating PDF: $e')),
+                                );
+                              }
+                            } finally {
+                              if (mounted) {
+                                setState(() {
+                                  _isGeneratingPdf = false;
+                                });
+                              }
+                            }
+                          },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: isDark ? Colors.white : const Color(0xFF1E293B), 
+                            foregroundColor: isDark ? Colors.black : Colors.white,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                          icon: _isGeneratingPdf 
+                            ? SizedBox(
+                                width: 16, 
+                                height: 16, 
+                                child: CircularProgressIndicator(strokeWidth: 2, color: isDark ? Colors.black : Colors.white)
+                              )
+                            : const Icon(Icons.picture_as_pdf_outlined, size: 18),
+                          label: Text(
+                            _isGeneratingPdf ? 'Generating...' : 'PDF Report',
+                            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 12),
                 SizedBox(
@@ -672,6 +782,80 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   color: scoreColor,
                 ),
               ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  bool _hasMlOrNativeStats() {
+    final app = _reportData?['applicability'];
+    if (app is Map && app['_scan'] is Map) {
+      final scanMeta = app['_scan'] as Map;
+      return scanMeta['ml_stats'] != null || scanMeta['native_stats'] != null;
+    }
+    return false;
+  }
+
+  Widget _buildMlSummaryCard(
+    bool isDark,
+    Color cardColor,
+    Color borderColor,
+    Color textColor,
+    Color subtitleColor,
+  ) {
+    final scanMeta = (_reportData!['applicability'] as Map)['_scan'] as Map;
+    final mlStats = (scanMeta['ml_stats'] is Map) ? scanMeta['ml_stats'] as Map : {};
+    final nativeStats = (scanMeta['native_stats'] is Map) ? scanMeta['native_stats'] as Map : {};
+    final verified = ((mlStats['verified_count'] ?? 0) as num) + ((mlStats['review_count'] ?? 0) as num);
+    final filtered = mlStats['filtered_noise_count'] ?? 0;
+
+    return InkWell(
+      onTap: () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => MlInsightsScreen(reportData: _reportData!, repoName: _repoName),
+          ),
+        );
+      },
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF0A1F18) : const Color(0xFFF0FDF4),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.4), width: 1.5),
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: const Color(0xFF10B981).withValues(alpha: 0.15),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Icon(Icons.auto_fix_high_outlined, color: Color(0xFF10B981), size: 24),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Smart Scan Summary',
+                    style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.bold, color: textColor),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '$filtered false alarms hidden • $verified real issues found',
+                    style: TextStyle(fontSize: 12.5, color: subtitleColor),
+                  ),
+                ],
+              ),
+            ),
+            Icon(Icons.chevron_right, color: subtitleColor),
           ],
         ),
       ),
